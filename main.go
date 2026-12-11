@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
 
+	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
@@ -31,13 +33,13 @@ func main() {
 	// Created once so account names are cached between invocations.
 	namer := account.NewNamer(organizations.NewFromConfig(cfg))
 
-	lambda.Start(func(ctx context.Context, event guardduty.Event) error {
+	lambda.Start(func(ctx context.Context, event events.SNSEvent) error {
 		return HandleLambdaEvent(ctx, namer, event)
 	})
 }
 
-// HandleLambdaEvent will respond to a GuardDuty finding and send a message to Slack.
-func HandleLambdaEvent(ctx context.Context, namer *account.Namer, event guardduty.Event) error {
+// HandleLambdaEvent will respond to GuardDuty findings published to SNS and send a message to Slack for each.
+func HandleLambdaEvent(ctx context.Context, namer *account.Namer, event events.SNSEvent) error {
 	log.Printf("Running Lambda (%s)\n", GitVersion)
 
 	config, err := util.LoadConfig(".")
@@ -50,17 +52,30 @@ func HandleLambdaEvent(ctx context.Context, namer *account.Namer, event guarddut
 		return fmt.Errorf("configuration error: %s", strings.Join(errs, "\n"))
 	}
 
-	// The account name is a nice to have. Still notify if it can't be looked up.
-	name, err := namer.Name(ctx, event.Detail.AccountID)
+	findings, err := guardduty.FromSNS(event)
 	if err != nil {
-		log.Printf("Failed to look up name for account %s: %s\n", event.Detail.AccountID, err)
+		return fmt.Errorf("failed to read findings: %w", err)
 	}
 
-	log.Println("Sending Slack message for finding ID:", event.Detail.ID)
+	var postErrs []error
 
-	err = slack.PostMessage(config, slack.NewMessage(event.Detail, name))
-	if err != nil {
-		return fmt.Errorf("failed to post Slack message: %w", err)
+	for _, finding := range findings {
+		// The account name is a nice to have. Still notify if it can't be looked up.
+		name, err := namer.Name(ctx, finding.Detail.AccountID)
+		if err != nil {
+			log.Printf("Failed to look up name for account %s: %s\n", finding.Detail.AccountID, err)
+		}
+
+		log.Println("Sending Slack message for finding ID:", finding.Detail.ID)
+
+		err = slack.PostMessage(config, slack.NewMessage(finding.Detail, name))
+		if err != nil {
+			postErrs = append(postErrs, fmt.Errorf("failed to post Slack message for finding %s: %w", finding.Detail.ID, err))
+		}
+	}
+
+	if len(postErrs) > 0 {
+		return errors.Join(postErrs...)
 	}
 
 	log.Println("Function complete")
