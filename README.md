@@ -3,6 +3,7 @@
 Posts GuardDuty findings to Slack.
 
 Deployed in the GuardDuty delegated administrator account, which receives findings for every account in the AWS Organization.
+EventBridge publishes findings to an SNS topic in each region, and the Lambda subscribes to every topic.
 
 ## Configuration
 
