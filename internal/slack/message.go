@@ -8,13 +8,14 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 
+	"github.com/skpr/guardduty-slack-lambda/internal/account"
 	"github.com/skpr/guardduty-slack-lambda/internal/guardduty"
 	"github.com/skpr/guardduty-slack-lambda/internal/util"
 )
 
-// PostMessage to Slack channel.
-func PostMessage(config util.Config, detail guardduty.EventDetail) error {
-	message := Message{
+// NewMessage builds the Slack message for a GuardDuty finding.
+func NewMessage(detail guardduty.EventDetail, accountName string) Message {
+	return Message{
 		Blocks: []Block{
 			{
 				Type: BlockTypeHeader,
@@ -28,11 +29,15 @@ func PostMessage(config util.Config, detail guardduty.EventDetail) error {
 				Elements: []BlockElement{
 					{
 						Type: BlockElementTypeMarkdown,
-						Text: aws.String(fmt.Sprintf("*Cluster* = %s", config.ClusterName)),
+						Text: aws.String(fmt.Sprintf("*Account* = %s", account.Label(detail.AccountID, accountName))),
 					},
 					{
 						Type: BlockElementTypeMarkdown,
-						Text: aws.String(fmt.Sprintf("*Severity* = %d", detail.Severity)),
+						Text: aws.String(fmt.Sprintf("*Region* = %s", detail.Region)),
+					},
+					{
+						Type: BlockElementTypeMarkdown,
+						Text: aws.String(fmt.Sprintf("*Severity* = %g", detail.Severity)),
 					},
 					{
 						Type: BlockElementTypeMarkdown,
@@ -53,7 +58,10 @@ func PostMessage(config util.Config, detail guardduty.EventDetail) error {
 			},
 		},
 	}
+}
 
+// PostMessage to Slack channel.
+func PostMessage(config util.Config, message Message) error {
 	request, err := json.Marshal(message)
 	if err != nil {
 		return err

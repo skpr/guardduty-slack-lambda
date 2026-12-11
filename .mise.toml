@@ -1,0 +1,27 @@
+[tools]
+go = "1.26"
+"github:golangci/golangci-lint" = "2.10"
+
+[env]
+CGO_ENABLED=0
+
+[tasks.tidy]
+description = "Tidy makes sure go.mod matches the source code in the module"
+run = "go mod tidy"
+
+[tasks.build]
+description = "Build the Lambda handler"
+run = "GOARCH=amd64 GOOS=linux go build -tags lambda.norpc -o bootstrap main.go"
+
+[tasks.package]
+description = "Package the Lambda handler for release"
+run = "zip lambda-handler.zip bootstrap defaults.env"
+depends = ["build"]
+
+[tasks.lint]
+description = "Linting automatically checks code for errors and style issues"
+run = "golangci-lint run"
+
+[tasks.test]
+description = "Checks to verify code correctness"
+run = "go test -cover ./..."
